@@ -18,7 +18,8 @@
 param(
     [string]$Configuration = 'Release',
     [string]$Dest = 'D:\Game\Steam\steamapps\common\RimWorld\Mods\PersonalFoodPreferences',
-    [switch]$Check
+    [switch]$Check,
+    [switch]$Prune
 )
 
 $ErrorActionPreference = 'Stop'
@@ -61,6 +62,26 @@ foreach ($item in $items) {
 Write-Host ("[3/4] XML／About 差異：{0} 檔" -f $diff.Count)
 $diff | Select-Object -First 15 | ForEach-Object { Write-Host "      $_" -ForegroundColor Yellow }
 
+# D 側殘留（G 沒有）：搬移／改名後的舊檔會造成 Def 重複載入（例：HediffDefs/HediffDefs）
+$allow = @('Common\Assets.zip')
+$ghosts = [System.Collections.Generic.List[string]]::new()
+foreach ($sub in 'Common', 'About') {
+    $srcDir = Join-Path $root $sub
+    $dstDir = Join-Path $Dest $sub
+    if (-not (Test-Path -LiteralPath $srcDir) -or -not (Test-Path -LiteralPath $dstDir)) { continue }
+    $srcSet = @{}
+    Get-ChildItem -LiteralPath $srcDir -Recurse -File | ForEach-Object { $srcSet[[System.IO.Path]::GetRelativePath($root, $_.FullName)] = 1 }
+    foreach ($f in Get-ChildItem -LiteralPath $dstDir -Recurse -File) {
+        $rel = [System.IO.Path]::GetRelativePath($Dest, $f.FullName)
+        if ($srcSet.ContainsKey($rel)) { continue }
+        $isAsset = $false
+        foreach ($a in $allow) { if ($rel.StartsWith($a, [System.StringComparison]::OrdinalIgnoreCase)) { $isAsset = $true; break } }
+        if (-not $isAsset) { $ghosts.Add($rel) }
+    }
+}
+Write-Host ("      D 側殘留（G 沒有）：{0} 檔{1}" -f $ghosts.Count, $(if ($ghosts.Count -gt 0 -and -not $Prune) { '（用 -Prune 刪除）' } else { '' })) -ForegroundColor $(if ($ghosts.Count) { 'Yellow' } else { 'Green' })
+$ghosts | Select-Object -First 10 | ForEach-Object { Write-Host "      !  $_" -ForegroundColor Yellow }
+
 $dllDiff = @()
 foreach ($ver in '1.6', '1.7') {
     $src = Join-Path $root "$ver\Assemblies\PersonalFoodPreferences.dll"
@@ -87,6 +108,20 @@ foreach ($line in $diff) {
     $target = Join-Path $Dest $rel
     New-Item -ItemType Directory -Path (Split-Path -Parent $target) -Force | Out-Null
     Copy-Item -LiteralPath (Join-Path $root $rel) -Destination $target -Force
+}
+if ($Prune -and $ghosts.Count -gt 0) {
+    foreach ($rel in $ghosts) {
+        $target = Join-Path $Dest $rel
+        if (Test-Path -LiteralPath $target) { Remove-Item -LiteralPath $target -Force }
+    }
+    foreach ($sub in 'Common', 'About') {
+        $base = Join-Path $Dest $sub
+        if (-not (Test-Path -LiteralPath $base)) { continue }
+        Get-ChildItem -LiteralPath $base -Recurse -Directory | Sort-Object { $_.FullName.Length } -Descending |
+            Where-Object { (Get-ChildItem -LiteralPath $_.FullName -Force | Measure-Object).Count -eq 0 } |
+            Remove-Item -Force
+    }
+    Write-Host ("      Pruned {0} 個 D 側殘留檔" -f $ghosts.Count) -ForegroundColor Yellow
 }
 foreach ($ver in '1.6', '1.7') {
     $src = Join-Path $root "$ver\Assemblies\PersonalFoodPreferences.dll"
