@@ -215,12 +215,15 @@ ModRoot/
 **本模組專屬入口**：
 
 - **狀態單一來源**（版本、進度、待驗證，狀態檔類型）→ `Docs/1.7_COMPAT.md`
+- **架構反向路由**（檔案職責、執行期入口、資料權威、建置與部署）→ `Docs/ARCHITECTURE.md`；依需要查閱，不取代機制／整合文件
 - **機制現況**（7 份）→ `Docs/Mechanisms/NN_*.md`；改核心流程或要回答「為什麼這樣做」時讀對應主題，不整類讀
 - **對外整合 API**（6 份）→ `Docs/Integration/NN_*.md`；改相容層或第三方要接入時讀對應主題
 - **模組作者指南** → `Docs/Help/ModAuthorGuide.md`（食物覆寫／分類／種族限制的對外介面總覽）
-- **原版機制補充** → `Docs/代碼指南/`（食物分類補全、HAR 種族相容性、source 檔清單）
+- **原版機制補充** → `Docs/代碼指南/`（食物分類補全、HAR 種族相容性）
 - **Phase／TASKS／DEVLOG／Feature Index 維護、Phase 收尾** → `G:\Rimworld\代碼指南\00_共通規範\AI_DOCUMENTATION_PROTOCOL.md`（六項門）
-- **收尾機械門** → `pwsh -File Tools/check-docs.ps1`（XML well-formed、DefName、三語 Keyed、DefInjected、文檔路徑；腳本尚未建立時照協議門 5 人工核對）
+- **收尾機械門** → `pwsh -File Tools/check-docs.ps1`（保留 XML、DefName、三語 Keyed、DefInjected、文檔路徑檢查，另查架構源碼覆蓋及索引章節錨點）；索引錨點預設警告，當輪新增／變更的契約指針以 `-StrictAnchors -AnchorScope` 指定相關文件嚴格檢查，不以失效契約作現行入口。
+
+**契約知識維護**：依公共協議區分 Facts、Decision、Contracts、Hypotheses；跨 Task／Phase 的關鍵契約按需要標記 ACTIVE、SUPERSEDED、REJECTED、UNVERIFIED，與任務實作及驗收狀態分開。部分返工只標記實際失效範圍並指向替代錨點；舊文檔未標記者先核對源碼，不批量重寫。收尾門 4 只蒸餾本 Phase 新增／改變且可重用的已驗證知識；公共文件無寫入授權時只提出增量建議與證據指針，不另建權威副本。
 
 遇到新 Phase、新功能、返工、架構判斷、跨模組影響、
 核心流程變更或不確定是否存在歷史決策時：

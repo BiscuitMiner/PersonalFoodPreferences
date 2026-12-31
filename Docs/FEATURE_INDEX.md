@@ -20,7 +20,7 @@
 | 模組作者指南、對外介面總覽 | [Help/ModAuthorGuide](Help/ModAuthorGuide.md) | 改 API 或寫相容層前先讀 |
 | 原版食物分類補全 | [代碼指南/食物分類補全](代碼指南/食物分類補全.md) | 原版分類缺口的補齊依據 |
 | HAR 種族相容性、自動相容機制 | [代碼指南/HAR 種族相容性分析](代碼指南/HAR%20種族相容性分析.md) | 基礎設施位置與偵測規則 |
-| 源碼檔案地圖、分類管線、分類資料 Def | [代碼指南/source_files](代碼指南/source_files.md) | 找檔案用；方法級細節看源碼 |
+| 源碼檔案地圖、分類管線、資料權威、執行期入口、建置部署 | [ARCHITECTURE](ARCHITECTURE.md) | 檔案反向路由；機制細節走上方入口 |
 | 偏好分類設定（可選分類開關） | [Phases/Phase01](Phases/Phase01/TASKS.md) | 決策見 [DEVLOG](Phases/Phase01/DEVLOG.md#phase01-preference-category-settings) |
 | Pawn Editor 偏好選項（Extras／Favorite color） | [Phases/Phase02](Phases/Phase02/TASKS.md) | 決策見 [DEVLOG](Phases/Phase02/DEVLOG.md#phase02-pawn-editor-food-preference-option) |
 | 版本、進度、待實機驗收 | [1.7_COMPAT](1.7_COMPAT.md) | 狀態單一來源 |

@@ -10,13 +10,20 @@
       3. 三語 Keyed 對齊（英／簡／繁）＋佔位符一致
       4. DefInjected 的 defName 存在，或為 patch 目標的外部 Def
       5. Docs／AGENTS 提到的 Docs/、Source/、Common/、About/ 路徑存在
+      6. ARCHITECTURE.md 收錄所有實際 C# 源碼（不含 bin／obj）
+      7. Markdown 章節錨點（索引預設警告；-StrictAnchors 為錯誤）
     有問題 exit 1。
 
 .EXAMPLE
     pwsh -File Tools/check-docs.ps1
+.EXAMPLE
+    & ./Tools/check-docs.ps1 -StrictAnchors -AnchorScope @('Docs/FEATURE_INDEX.md', 'Docs/ARCHITECTURE.md')
 #>
 [CmdletBinding()]
-param()
+param(
+    [string[]]$AnchorScope = @('Docs/FEATURE_INDEX.md', 'Docs/ARCHITECTURE.md'),
+    [switch]$StrictAnchors
+)
 
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
@@ -126,9 +133,115 @@ foreach ($file in $mdFiles) {
     }
 }
 
+# ---------- Markdown 章節錨點（沿用 GrazingHours／DinnerTogether 規則） ----------
+# 解析 ATX 標題、明確 HTML anchor、Markdown 連結及反引號 .md#anchor。
+# 略過 fenced code、外部 URL；不猜測完整 Markdown 渲染器。按文件快取。
+function Get-AnchorDocument([string]$path, $cache) {
+    if ($cache.ContainsKey($path)) { return $cache[$path] }
+    $lines = [System.Collections.Generic.List[string]]::new()
+    $anchors = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::Ordinal)
+    $slugs = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::Ordinal)
+    $fence = ''
+    foreach ($line in Get-Content -LiteralPath $path -Encoding UTF8) {
+        $marker = [regex]::Match($line, '^ {0,3}(`{3,}|~{3,})')
+        if ($fence) {
+            if ($marker.Success -and $marker.Value.Trim()[0] -eq $fence[0] -and
+                $marker.Groups[1].Value.Length -ge $fence.Length -and $line.Substring($marker.Length).Trim() -eq '') { $fence = '' }
+            continue
+        }
+        if ($marker.Success) { $fence = $marker.Groups[1].Value; continue }
+        $lines.Add($line)
+        foreach ($tag in [regex]::Matches($line, '<a\b[^>]*\b(?:id|name)\s*=\s*["'']([^"'']+)["'']', 'IgnoreCase')) {
+            [void]$anchors.Add($tag.Groups[1].Value)
+        }
+        $heading = [regex]::Match($line, '^ {0,3}#{1,6}\s+(.+?)\s*$')
+        if (-not $heading.Success) { continue }
+        $title = $heading.Groups[1].Value -replace '\s+#+\s*$', ''
+        $title = $title -replace '\[([^\]]+)\]\([^)]+\)', '$1' -replace '<[^>]+>', ''
+        $slug = ($title.ToLowerInvariant() -replace '[^\p{L}\p{M}\p{N}\s_-]', '') -replace '\s', '-'
+        if (-not $slug) { continue }
+        $candidate = $slug
+        for ($i = 1; -not $slugs.Add($candidate); $i++) { $candidate = "$slug-$i" }
+        [void]$anchors.Add($candidate)
+    }
+    $result = [pscustomobject]@{ Lines = $lines; Anchors = $anchors }
+    $cache[$path] = $result
+    return $result
+}
+
+function Test-DocAnchors([string[]]$scope, [switch]$strict) {
+    $cache = [System.Collections.Generic.Dictionary[string,object]]::new([System.StringComparer]::OrdinalIgnoreCase)
+    $count = 0
+    $missingCount = 0
+    foreach ($rel in $scope) {
+        $path = [System.IO.Path]::GetFullPath((Join-Root $rel))
+        if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { Add-Issue 'anchor' "檢查範圍不存在：$rel"; continue }
+        $doc = Get-AnchorDocument $path $cache
+        $seen = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::Ordinal)
+        foreach ($line in $doc.Lines) {
+            $targets = @()
+            foreach ($m in [regex]::Matches($line, '\]\(([^)\r\n]+)\)')) { $targets += $m.Groups[1].Value.Trim().Trim('<','>') }
+            foreach ($m in [regex]::Matches($line, '`([^`\r\n]+\.md#[^`\r\n]+)`', 'IgnoreCase')) { $targets += $m.Groups[1].Value.Trim() }
+            foreach ($target in $targets) {
+                if ($target -match '^(?:[A-Za-z][A-Za-z0-9+.-]*:|//|/|\\)' -or $target -notmatch '^(?:(?<file>[^#]+\.md))?#(?<anchor>[^#]+)$') { continue }
+                if (-not $seen.Add($target)) { continue }
+                $filePart = [uri]::UnescapeDataString($Matches.file)
+                $anchor = [uri]::UnescapeDataString($Matches.anchor)
+                $resolved = $path
+                if ($filePart) {
+                    $resolved = [System.IO.Path]::GetFullPath((Join-Path (Split-Path -Parent $path) $filePart))
+                    if (-not (Test-Path -LiteralPath $resolved -PathType Leaf) -and $filePart -match '^Docs[/\\]') { $resolved = [System.IO.Path]::GetFullPath((Join-Root $filePart)) }
+                }
+                $relative = [System.IO.Path]::GetRelativePath($root, $resolved)
+                if ($relative -eq '..' -or $relative -match '^\.\.[/\\]' -or [System.IO.Path]::IsPathRooted($relative)) { continue }
+                $count++
+                $problem = if (-not (Test-Path -LiteralPath $resolved -PathType Leaf)) { '目標文件不存在' }
+                    elseif (-not (Get-AnchorDocument $resolved $cache).Anchors.Contains($anchor)) { '章節錨點不存在' }
+                if ($problem) {
+                    $missingCount++
+                    $msg = "$rel → $target（$problem）"
+                    if ($strict) { Add-Issue 'anchor' $msg } else { $script:warnings.Add("[anchor] $msg") }
+                }
+            }
+        }
+    }
+    return [pscustomobject]@{ Checked = $count; Missing = $missingCount }
+}
+
+# ---------- 6. 架構檔案覆蓋 ----------
+$architecture = Join-Root 'Docs/ARCHITECTURE.md'
+$sourceFiles = @(Get-ChildItem -LiteralPath (Join-Root 'Source') -Recurse -File -Filter '*.cs' | Where-Object {
+    [System.IO.Path]::GetRelativePath((Join-Root 'Source'), $_.FullName) -notmatch '(^|[/\\])(bin|obj)([/\\]|$)'
+})
+$mappedSources = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
+if (-not (Test-Path -LiteralPath $architecture -PathType Leaf)) {
+    Add-Issue 'architecture' '缺少 Docs/ARCHITECTURE.md'
+} else {
+    $cache = [System.Collections.Generic.Dictionary[string,object]]::new([System.StringComparer]::OrdinalIgnoreCase)
+    foreach ($line in (Get-AnchorDocument $architecture $cache).Lines) {
+        # 只接受表格中的實際檔案連結作為收錄，散文提及及 fenced code 不算。
+        if ($line -notmatch '^\s*\|') { continue }
+        foreach ($m in [regex]::Matches($line, '\]\(([^)\r\n]+\.cs)\)', 'IgnoreCase')) {
+            $target = [uri]::UnescapeDataString($m.Groups[1].Value)
+            if ($target -match '^(?:[A-Za-z][A-Za-z0-9+.-]*:|//|/|\\)') { continue }
+            $resolved = [System.IO.Path]::GetFullPath((Join-Path (Split-Path -Parent $architecture) $target))
+            [void]$mappedSources.Add($resolved)
+        }
+    }
+}
+$mappedSourceCount = 0
+foreach ($file in $sourceFiles) {
+    if ($mappedSources.Contains($file.FullName)) { $mappedSourceCount++ }
+    else { Add-Issue 'architecture' "未收錄源碼：$([System.IO.Path]::GetRelativePath($root, $file.FullName))" }
+}
+
+# ---------- 7. 章節錨點 ----------
+$anchorCheck = Test-DocAnchors $AnchorScope -strict:$StrictAnchors
+
 # ---------- 輸出 ----------
 Write-Host "PersonalFoodPreferences 文檔／XML 檢查（$root）"
 Write-Host ("  XML：{0} 檔｜頂層 defName：{1}｜Keyed en={2}｜文檔路徑：{3}" -f $xmlDocs.Count, $defNames.Count, $en.Count, $pathCount)
+Write-Host ("  架構源碼覆蓋：{0}/{1}｜章節錨點：{2} 條｜不存在：{3}｜strict={4}" -f $mappedSourceCount, $sourceFiles.Count, $anchorCheck.Checked, $anchorCheck.Missing, $StrictAnchors.IsPresent)
 foreach ($warning in $warnings) { Write-Host "  warn  $warning" -ForegroundColor Yellow }
 if ($issues.Count -eq 0) {
     Write-Host '  OK  無不一致' -ForegroundColor Green
