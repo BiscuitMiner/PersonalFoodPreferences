@@ -3,7 +3,7 @@
   <name>Personal Food Preferences</name>
   <author>BiscuitMiner</author>
   <packageId>BiscuitMiner.personalfoodpreferences</packageId>
-  <modVersion>2.0.1</modVersion>
+  <modVersion>2.0.2</modVersion>
   <supportedVersions>
     <li>1.6</li>
     <li>1.7</li>
